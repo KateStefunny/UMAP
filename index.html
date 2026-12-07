@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102734">
+  <meta name="description" content="Follow the same points as UMAP builds and lays out a weighted neighbor graph.">
+  <title>UMAP pipeline explorer</title>
+  <style>
+:root {
+  color-scheme: light;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #172744;
+  background: #f8f7f2;
+  --ink: #172744;
+  --muted: #465569;
+  --rule: #d0d9d9;
+  --teal: #05776a;
+  --mint: #dcefe9;
+  --selected: #5043a2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; }
+button, select, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #a94024; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
+.hero { background: #102734; color: white; padding: 39px 0 32px; }
+.eyebrow { color: var(--teal); font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 10px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2rem, 4.6vw, 3.75rem); line-height: 1.04; letter-spacing: -.035em; }
+.hero p { color: #ecf4f2; font-size: 1.07rem; line-height: 1.5; margin-top: 12px; }
+.stages { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; padding: 20px 0; }
+.stages button {
+  background: #fff; border: 1px solid var(--rule); border-radius: 4px;
+  color: var(--ink); text-align: left; min-height: 55px; padding: 10px 12px;
+  font-weight: 700; font-size: 1rem;
+}
+.stages button:hover { border-color: var(--teal); background: #eff9f5; }
+.stages button[aria-current="step"] { background: var(--mint); color: #065b52; border: 2px solid var(--teal); padding: 9px 11px; }
+.stages button span { color: var(--teal); font-variant-numeric: tabular-nums; margin-right: .47em; }
+.workbench { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+.figure { min-width: 0; padding: 22px 22px 24px; }
+.figure-header { display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.figure-header h2 { font-size: 1.12rem; }
+.legend { display: flex; gap: 13px; flex-wrap: wrap; font-size: .875rem; color: var(--muted); }
+.legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 10px; height: 10px; border-radius: 50%; }
+.selected-dot { background: var(--selected); }
+.neighbor-dot { background: var(--teal); }
+#plot { display: block; width: 100%; height: auto; margin-top: 8px; }
+.plot-point { cursor: pointer; outline: 0; }
+.plot-point:hover .hit-outline, .plot-point:focus-visible .hit-outline { stroke: #a94024; stroke-width: 2.5; }
+.plot-point text, .plot-point circle:not(.hit-outline) { pointer-events: none; }
+.figure-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.figure-controls label { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; font-size: .9rem; }
+.figure-controls select { color: var(--ink); background: white; border: 1px solid #829397; border-radius: 4px; padding: 7px 8px; }
+.figure-controls p { color: var(--muted); font-size: .875rem; line-height: 1.35; }
+.details { border-left: 1px solid var(--rule); background: #f2f8f5; padding: 23px 23px 25px; min-width: 0; }
+.details h2 { font-size: clamp(1.34rem,2.3vw,1.8rem); letter-spacing: -.02em; }
+.explanation { margin: 10px 0 19px; color: var(--muted); line-height: 1.47; }
+.detail-line { margin: 0 0 6px; font-weight: 700; color: var(--teal); }
+.data { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.data th, .data td { padding: 7px 0; border-bottom: 1px solid var(--rule); text-align: right; font-size: .9rem; }
+.data th:first-child, .data td:first-child { text-align: left; }
+.data thead th { border-top: 1px solid var(--rule); color: var(--muted); font-size: .875rem; }
+.formula { margin: 11px 0; line-height: 1.4; font-size: .9rem; color: var(--muted); }
+.stat { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin: 2px 0 10px; padding: 12px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
+.stat b { color: var(--teal); font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.loss-explanation { margin: 0 0 14px; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.layout-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.primary, .secondary { padding: 9px 13px; border: 1px solid var(--teal); border-radius: 4px; font-weight: 700; }
+.primary { color: #fff; background: var(--teal); }
+.primary:hover { background: #065b52; }
+.secondary { color: #065b52; background: #fff; }
+.secondary:hover { background: var(--mint); }
+.sample-calculation { margin-top: 16px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; line-height: 1.5; }
+.sample-calculation summary { padding: 10px 12px; color: #065b52; font-weight: 700; cursor: pointer; }
+.sample-calculation[open] summary { border-bottom: 1px solid var(--rule); }
+.sample-body { padding: 12px; }
+.sample-body p + p { margin-top: 9px; }
+.sample-body ol { margin: 12px 0; padding-left: 24px; }
+.sample-body li + li { margin-top: 10px; }
+.sample-equation { display: block; margin: 5px 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+footer { color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; padding: 16px 0 22px; gap: 8px 12px; font-size: .875rem; line-height: 1.45; }
+footer a { color: #065b52; font-weight: 700; text-underline-offset: .15em; }
+.visually-hidden { width: 1px; height: 1px; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 820px) {
+  .wrap { width: calc(100% - 32px); }
+  .hero { padding: 28px 0 22px; }
+  .workbench { grid-template-columns: 1fr; }
+  .details { border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 560px) {
+  .wrap { width: calc(100% - 24px); }
+  .stages { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 14px 0; gap: 6px; }
+  .stages button { font-size: .9rem; padding-inline: 7px; min-height: 46px; }
+  .stages button[aria-current="step"] { padding-inline: 6px; }
+  .figure, .details { padding: 14px; }
+  .figure-header { gap: 7px; }
+  .legend { gap: 9px; }
+}
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <h1>UMAP pipeline explorer</h1>
+      <p>Follow the same observations from their nearest neighbors to a 2D map.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <nav class="stages" aria-label="Pipeline steps">
+      <button type="button" data-stage="0"><span>01</span>Find neighbors</button>
+      <button type="button" data-stage="1"><span>02</span>Weight the edges</button>
+      <button type="button" data-stage="2"><span>03</span>Merge the graphs</button>
+      <button type="button" data-stage="3"><span>04</span>Place the dots</button>
+    </nav>
+
+    <section class="workbench" aria-label="Interactive diagram">
+      <div class="figure">
+        <div class="figure-header">
+          <h2 id="figure-title">Original feature space</h2>
+          <div class="legend">
+            <span><i class="selected-dot"></i>Selected point</span>
+            <span><i class="neighbor-dot"></i><span id="edge-key">Nearest neighbor</span></span>
+          </div>
+        </div>
+        <svg id="plot" viewBox="0 0 600 370" role="group" aria-label="Select a point in the diagram"></svg>
+        <div class="figure-controls">
+          <label for="point-select">Selected point
+            <select id="point-select"></select>
+          </label>
+          <label for="k-select">Neighbors (k)
+            <select id="k-select">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <p id="map-notice" hidden>Changing k rebuilds the graph and restarts the layout.</p>
+        </div>
+      </div>
+
+      <aside class="details">
+        <p class="eyebrow" id="step-count">Step 1 of 4</p>
+        <h2 id="step-title"></h2>
+        <p class="explanation" id="step-copy"></p>
+        <div id="evidence"></div>
+        <div class="layout-controls" id="layout-controls" hidden>
+          <button class="primary" type="button" id="run-layout">Run 20 updates</button>
+          <button class="secondary" type="button" id="reset-layout">Reset layout</button>
+        </div>
+        <details class="sample-calculation">
+          <summary id="calculation-title">Sample calculation</summary>
+          <div class="sample-body" id="graph-example"></div>
+          <div class="sample-body" id="layout-example" hidden>
+            <p>Imagine just two dots on a horizontal line. A starts at 0.00 and C starts at 2.00. Their merged weight <var>p</var> is 0.70.</p>
+            <ol>
+              <li>
+                <strong>Find the map similarity.</strong> The gap <var>d</var> is 2.00.
+                <span class="sample-equation"><var>q</var> = 1 ÷ (1 + <var>d</var>²) = 1 ÷ (1 + 2²) = <strong>0.20</strong></span>
+              </li>
+              <li>
+                <strong>Calculate the gradient.</strong> The loss rises when the gap gets wider. Here is its slope with respect to the gap.
+                <span class="sample-equation">2<var>d</var> × [1 ÷ (1 + <var>d</var>²) − (1 − <var>p</var>) ÷ <var>d</var>²]</span>
+                <span class="sample-equation">4 × [1 ÷ 5 − 0.30 ÷ 4] = <strong>0.50</strong></span>
+                Moving A to the right shrinks the gap, so A’s gradient is −0.50. Moving C to the right widens it, so C’s gradient is +0.50.
+              </li>
+              <li>
+                <strong>Move against the gradient.</strong> Multiply each gradient by −0.18, using the demo’s starting step size of 0.18.
+                <span class="sample-equation">A moves right by 0.09, to <strong>0.09</strong>. C moves left by 0.09, to <strong>1.91</strong>.</span>
+              </li>
+              <li>
+                <strong>Check the new loss.</strong> The gap is now 1.82, so <var>q</var> rises to about 0.232.
+                <span class="sample-equation">Pair loss = −0.70 × ln(<var>q</var>) − 0.30 × ln(1 − <var>q</var>)</span>
+                The pair loss drops from <strong>1.194</strong> to <strong>1.102</strong>, so this update is accepted.
+              </li>
+            </ol>
+            <p>On the full map, the demo combines the effects of every pair and checks whether the <strong>total</strong> loss goes down.</p>
+            <p>With <var>k</var> = 3, the full map starts at <strong>26.45</strong>. After the first 20 updates, the total drops to <strong>13.01</strong>.</p>
+          </div>
+        </details>
+        <p class="visually-hidden" id="announcement" role="status" aria-live="polite"></p>
+      </aside>
+    </section>
+
+    <footer>
+      <p>The last stage uses the chapter’s all-pairs objective on a toy graph with a = b = 1. The UMAP implementation uses sampling.</p>
+      <a href="https://doi.org/10.1007/978-3-031-97973-6_5" target="_blank" rel="noopener">Read Chapter 5, §§5.1–5.2.4</a>
+    </footer>
+  </main>
+  <script>
+"use strict";
+
+const observations = [
+  [-2.85, -0.7], [-2.1, 0.5], [-1.53, 1.25], [-0.58, 1.45],
+  [0.18, 0.67], [-0.25, -0.55], [0.62, -1.3], [1.65, -1.14],
+  [2.49, -0.4],
+];
+const start = [
+  [-1.4, 0.25], [-0.7, -0.55], [0.25, 1.45], [1.22, -0.44],
+  [-0.35, 0.38], [0.45, -0.63], [-1.42, -0.75], [1.4, 0.88],
+  [0.77, 0.43],
+];
+const label = i => String.fromCharCode(65 + i);
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const steps = [
+  {
+    title: "Find neighbors",
+    copy: "UMAP measures distance in the original features. Select a point and change k to see which observations it connects to.",
+  },
+  {
+    title: "Weight the edges",
+    copy: "Each point has its own distance scale. Closer neighbors get stronger directed weights. Here, the nearest neighbor gets weight 1.",
+  },
+  {
+    title: "Merge the graphs",
+    copy: "Combine the weights from both directions. A zero in the table means that point did not select the other as a neighbor.",
+  },
+  {
+    title: "Place the dots",
+    copy: "Start with an initial layout. Run updates to see attraction pull strongly connected points together and repulsion move weakly connected points apart.",
+  },
+];
+
+function makeGraph(k) {
+  const size = observations.length;
+  const directed = observations.map((p, i) => {
+    const ordered = observations.map((q, j) => ({ j, d: distance(p, q) }))
+      .filter(({ j }) => j !== i).sort((a, b) => a.d - b.d).slice(0, k);
+    const rho = ordered[0].d;
+    const target = Math.log2(k + 1);
+    const weight = (d, sigma) => Math.exp(-(d - rho) / sigma);
+    let low = 0, high = 1;
+    const weightSum = sigma => ordered.reduce((sum, n) => sum + weight(n.d, sigma), 0);
+    while (weightSum(high) < target) high *= 2;
+    for (let n = 0; n < 44; n++) {
+      const mid = (low + high) / 2;
+      if (weightSum(mid) < target) low = mid;
+      else high = mid;
+    }
+    const weights = Array(size).fill(0);
+    for (const { j, d } of ordered) weights[j] = weight(d, high);
+    return { ordered, rho, sigma: high, weights };
+  });
+  const merged = directed.map(({weights}, i) => weights.map((u, j) => {
+    const v = directed[j].weights[i];
+    return u + v - u * v;
+  }));
+  return { directed, merged };
+}
+
+function mapLoss(points, weights, gradient = null) {
+  let loss = 0;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const x = points[i][0] - points[j][0], y = points[i][1] - points[j][1];
+      const r2 = x * x + y * y + 1e-8;
+      const p = weights[i][j];
+      loss += Math.log1p(r2) - (1 - p) * Math.log(r2);
+      if (gradient) {
+        const factor = 2 * (1 / (1 + r2) - (1 - p) / r2);
+        gradient[i][0] += x * factor;
+        gradient[i][1] += y * factor;
+        gradient[j][0] -= x * factor;
+        gradient[j][1] -= y * factor;
+      }
+    }
+  }
+  return loss;
+}
+
+function improveMap(points, weights, updates) {
+  for (let n = 0; n < updates; n++) {
+    const grad = points.map(() => [0, 0]);
+    const before = mapLoss(points, weights, grad);
+    let amount = 0.18;
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const next = points.map(([x, y], i) => [x - amount * grad[i][0], y - amount * grad[i][1]]);
+      if (mapLoss(next, weights) < before) {
+        points = next;
+        break;
+      }
+      amount /= 2;
+    }
+  }
+  return points;
+}
+
+const byId = id => document.getElementById(id);
+const plot = byId("plot");
+const stageButtons = [...document.querySelectorAll("[data-stage]")];
+const pointSelect = byId("point-select");
+const kSelect = byId("k-select");
+const live = byId("announcement");
+let stage = readStage();
+let selected = 3;
+let graph = makeGraph(Number(kSelect.value));
+let layout;
+let count;
+resetMap();
+
+function readStage() {
+  const n = Number(new URLSearchParams(location.search).get("stage"));
+  return Number.isInteger(n) && n >= 1 && n <= steps.length ? n - 1 : 0;
+}
+
+function resetMap() {
+  layout = start;
+  count = 0;
+}
+
+function svg(tag, attrs = {}, text = "") {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) e.setAttribute(key, String(value));
+  if (text !== "") e.textContent = text;
+  return e;
+}
+
+function grid(group, x, y, xName, yName, nodeExtent) {
+  const minX = -nodeExtent[0], maxX = nodeExtent[0], minY = -nodeExtent[1], maxY = nodeExtent[1];
+  group.append(svg("rect", {
+    x: x(minX), y: y(maxY), width: x(maxX) - x(minX), height: y(minY) - y(maxY),
+    fill: "#f5f8f7", stroke: "#d0d9d9",
+  }));
+  const horizontal = stage < 3 ? [-3, -2, -1, 0, 1, 2, 3] : [-2, -1, 0, 1, 2].map(i => i * nodeExtent[0] / 2.5);
+  const vertical = stage < 3 ? [-2, -1, 0, 1, 2] : [-2, -1, 0, 1, 2].map(i => i * nodeExtent[1] / 2.5);
+  for (const v of horizontal) {
+    group.append(svg("line",{ x1:x(v), x2:x(v), y1:y(minY), y2:y(maxY), stroke:v===0?"#a6b7b8":"#dfe7e5" }));
+    if (stage < 3) group.append(svg("text",{ x:x(v), y:y(minY)+18, "text-anchor":"middle", fill:"#465569","font-size":13 },v));
+  }
+  for (const v of vertical) {
+    group.append(svg("line",{ x1:x(minX), x2:x(maxX), y1:y(v), y2:y(v), stroke:v===0?"#a6b7b8":"#dfe7e5" }));
+    if (stage < 3) group.append(svg("text",{ x:x(minX)-10, y:y(v)+4, "text-anchor":"end", fill:"#465569","font-size":13 },v));
+  }
+  group.append(svg("text",{ x:315, y:356, "text-anchor":"middle", fill:"#465569","font-size":15,"font-weight":700 },xName));
+  group.append(svg("text",{ x:18, y:161, transform:"rotate(-90 18 161)", "text-anchor":"middle", fill:"#465569","font-size":15,"font-weight":700 },yName));
+}
+
+function renderPlot() {
+  const focusedPoint = plot.contains(document.activeElement) ? document.activeElement.dataset.point : undefined;
+  plot.replaceChildren();
+  const embedded = stage === 3;
+  const position = embedded ? layout : observations;
+  const xData = embedded ? Math.max(2.1, ...layout.map(([x]) => Math.abs(x) + 0.5)) : 3.35;
+  const yData = embedded ? Math.max(2.1, ...layout.map(([,y]) => Math.abs(y) + 0.5)) : 2.02;
+  const scale = Math.min(250 / xData, 140 / yData);
+  const extent = [250 / scale, 140 / scale];
+  const x = v => 315 + v * scale, y = v => 162 - v * scale;
+  const axes = svg("g", {"aria-hidden":true});
+  plot.append(axes);
+  grid(axes, x, y, embedded?"UMAP 1":"Feature 1", embedded?"UMAP 2":"Feature 2", extent);
+  const edgeLayer = svg("g", {"aria-hidden":true});
+  plot.append(edgeLayer);
+  const selectedEdges = new Set();
+  function drawEdge(i, j, weight, focused, directing = false) {
+    const a = position[i], b = position[j];
+    const dx = x(b[0]) - x(a[0]), dy = y(b[1]) - y(a[1]);
+    const d = Math.hypot(dx, dy), r = Math.min(embedded ? 8 : 17, d / 3);
+    const ux = dx / d, uy = dy / d;
+    const ox = x(a[0]) + r * ux, oy = y(a[1]) + r * uy;
+    const ex = x(b[0]) - r * ux, ey = y(b[1]) - r * uy;
+    const stroke = focused ? "#05776a" : "#a6b7b8";
+    const width = focused ? 1.9 + 3.3 * weight : 1 + weight * 1.3;
+    const stop = directing ? 6 : 0;
+    edgeLayer.append(svg("line",{ x1:ox,y1:oy,x2:ex-stop*ux,y2:ey-stop*uy,stroke,
+      "stroke-width":width,"stroke-linecap":"round" }));
+    if (directing) {
+      const points = [[ex,ey],[ex-10*ux+5*uy,ey-10*uy-5*ux],[ex-10*ux-5*uy,ey-10*uy+5*ux]];
+      edgeLayer.append(svg("polygon",{points:points.map(p=>p.join(",")).join(" "),fill:stroke}));
+    }
+  }
+  if (stage < 2) {
+    for (const { j } of graph.directed[selected].ordered) {
+      selectedEdges.add(j);
+      drawEdge(selected,j,stage===0?0.5:graph.directed[selected].weights[j],true,true);
+    }
+  } else {
+    for (let i = 0; i < position.length; i++) for (let j = i+1; j < position.length; j++) {
+      const w = graph.merged[i][j];
+      if (w > 0 && i !== selected && j !== selected) drawEdge(i,j,w,false);
+    }
+    for (let j = 0; j < position.length; j++) {
+      const w = graph.merged[selected][j];
+      if (w > 0) {
+        selectedEdges.add(j);
+        drawEdge(selected,j,w,true);
+      }
+    }
+  }
+  for (const [i, [a, b]] of position.entries()) {
+    const active = i === selected;
+    const neighbor = selectedEdges.has(i);
+    const group = svg("g", {class:"plot-point",role:"button",tabindex:0,"data-point":i,
+      "aria-pressed":active,"aria-label":"Point " + label(i) + (neighbor ? ", connected" : ""),
+      transform:"translate(" + x(a) + " " + y(b) + ")"});
+    group.append(svg("circle",{class:"hit-outline",r:20,fill:"transparent",stroke:"none"}));
+    const fill = active ? "#5043a2" : neighbor ? "#05776a" : "#566b75";
+    const radius = embedded ? (active ? 8 : 6) : (active ? 15 : 12.5);
+    const labelY = embedded ? (i % 2 === 0 ? -13 : 20) : 4.8;
+    group.append(svg("circle",{r:radius,fill,stroke:"white","stroke-width":2}));
+    group.append(svg("text",{y:labelY,"text-anchor":"middle","font-size":14,
+      "font-weight":700,fill:embedded?fill:"white"},label(i)));
+    group.addEventListener("click", () => choosePoint(i));
+    group.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        choosePoint(i);
+      }
+    });
+    plot.append(group);
+  }
+  if (focusedPoint !== undefined) plot.querySelector('[data-point="' + focusedPoint + '"]').focus();
+}
+
+function table(headings, rows) {
+  const output = document.createElement("table");
+  output.className = "data";
+  const header = output.createTHead().insertRow();
+  for (const heading of headings) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = heading;
+    header.append(th);
+  }
+  const body = output.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  return output;
+}
+
+function paragraph(text, className = "formula") {
+  const node = document.createElement("p");
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function renderSampleCalculation() {
+  const example = byId("graph-example");
+  const isLayoutStep = stage === 3;
+  example.hidden = isLayoutStep;
+  byId("layout-example").hidden = !isLayoutStep;
+  byId("calculation-title").textContent = isLayoutStep ? "Sample calculation for one update" : "Sample calculation";
+  if (isLayoutStep) return;
+
+  const { ordered, rho, sigma, weights } = graph.directed[selected];
+  const k = ordered.length;
+  const { j, d } = ordered[k - 1];
+  const from = label(selected);
+  const to = label(j);
+  const number = value => value.toFixed(2);
+  example.replaceChildren(paragraph(`Points ${from} and ${to} with k = ${k}`, "detail-line"));
+
+  if (stage === 0) {
+    const [x1, y1] = observations[selected];
+    const [x2, y2] = observations[j];
+    const dx = Math.abs(x1 - x2);
+    const dy = Math.abs(y1 - y2);
+    example.append(
+      paragraph(`${from} is at (${number(x1)}, ${number(y1)}). ${to} is at (${number(x2)}, ${number(y2)}).`, "sample-text"),
+      paragraph(`Horizontal gap = ${number(dx)}. Vertical gap = ${number(dy)}.`, "sample-text"),
+      paragraph(`Distance = √(${number(dx)}² + ${number(dy)}²) ≈ ${number(d)}`, "sample-equation"),
+      paragraph(`Sort the distances from ${from} from smallest to largest. ${to} is number ${k} on that list, so it is included among the ${k} nearest neighbors.`, "sample-text"),
+    );
+  } else if (stage === 1) {
+    const closest = label(ordered[0].j);
+    const excess = d - rho;
+    const target = Math.log2(k + 1);
+    example.append(
+      paragraph(`${closest} is closest to ${from}, so its distance becomes the offset ρ = ${number(rho)}.`, "sample-text"),
+      paragraph(`Extra distance for ${to} = ${number(d)} − ${number(rho)} ≈ ${number(excess)}`, "sample-equation"),
+      paragraph(`The target sum of the ${k} outgoing weights is log₂(${k} + 1) ≈ ${number(target)}. The demo finds a scale σ ≈ ${number(sigma)} to reach that total.`, "sample-text"),
+      paragraph(`Weight from ${from} to ${to} = exp(−(d − ρ) ÷ σ)`, "sample-equation"),
+      paragraph(`exp(−${number(excess)} ÷ ${number(sigma)}) ≈ ${number(weights[j])}`, "sample-equation"),
+    );
+  } else {
+    const u = weights[j];
+    const v = graph.directed[j].weights[selected];
+    const merged = graph.merged[selected][j];
+    example.append(
+      paragraph(`The weight from ${from} to ${to} is ${number(u)}, and the weight from ${to} to ${from} is ${number(v)}.`, "sample-text"),
+      paragraph("Fuzzy union = u + v − (u × v)", "sample-equation"),
+      paragraph(`${number(u)} + ${number(v)} − (${number(u)} × ${number(v)}) ≈ ${number(merged)}`, "sample-equation"),
+      paragraph(`${from} and ${to} now share one connection with weight ${number(merged)}.`, "sample-text"),
+    );
+  }
+}
+
+function renderEvidence() {
+  const evidence = byId("evidence");
+  const data = graph.directed[selected];
+  const f = x => x.toFixed(2);
+  evidence.replaceChildren();
+  if (stage === 0) {
+    evidence.append(paragraph("Closest points to " + label(selected), "detail-line"),
+      table(["Point", "Distance"], data.ordered.map(({j,d}) => [label(j),f(d)])));
+  } else if (stage === 1) {
+    evidence.append(paragraph("Offset ρ = " + f(data.rho) + "   ·   Scale σ = " + f(data.sigma), "detail-line"),
+      table(["Point", "Distance", "Weight"], data.ordered.map(({j,d}) => [label(j),f(d),f(data.weights[j])])),
+      paragraph("Weight = exp(−(distance − ρ) / σ)."));
+  } else if (stage === 2) {
+    const rows = graph.merged[selected].map((w,j) => ({
+      w, name: label(j), u: data.weights[j], v: graph.directed[j].weights[selected],
+    })).filter(({w}) => w > 0).sort((a,b) => b.w-a.w);
+    evidence.append(paragraph("Edges connected to " + label(selected), "detail-line"),
+      table(["Point", label(selected) + " to it", "It to " + label(selected), "Merged"],rows.map(({name,u,v,w})=>[name,f(u),f(v),f(w)])),
+      paragraph("Fuzzy union = u + v − uv. Calculations use unrounded weights."));
+  } else {
+    const total = f(mapLoss(layout, graph.merged));
+    const stat = document.createElement("p");
+    stat.className = "stat";
+    const value = document.createElement("b");
+    value.id = "layout-loss";
+    value.textContent = total;
+    stat.append("Total layout loss",value);
+    const pairCount = layout.length * (layout.length - 1) / 2;
+    const explanation = paragraph(
+      `Adds up the penalties for all ${pairCount} pairs. Strongly connected dots add a bigger penalty when they’re too far apart, and weakly connected dots when they’re too close. A lower score means a better fit to the same neighbor graph.`,
+      "loss-explanation",
+    );
+    const j = data.ordered[0].j;
+    const similarity = 1 / (1 + distance(layout[selected], layout[j]) ** 2);
+    evidence.append(stat,explanation,paragraph("Updates run: " + count,"detail-line"),
+      paragraph("For " + label(selected) + " and " + label(j) + ", input weight is " + f(graph.merged[selected][j])
+        + " and map similarity is " + f(similarity) + "."));
+  }
+}
+
+function render() {
+  stageButtons.forEach((button,i) => {
+    if (stage === i) button.setAttribute("aria-current","step");
+    else button.removeAttribute("aria-current");
+  });
+  const {title, copy} = steps[stage];
+  byId("step-count").textContent = "Step " + (stage+1) + " of 4";
+  byId("step-title").textContent = title;
+  byId("step-copy").textContent = copy;
+  byId("figure-title").textContent = stage === 3 ? "2D embedding" : "Original feature space";
+  byId("edge-key").textContent = stage < 2 ? "Nearest neighbor" : "Connected point";
+  byId("layout-controls").hidden = stage !== 3;
+  byId("map-notice").hidden = stage !== 3;
+  pointSelect.value = String(selected);
+  renderPlot();
+  renderEvidence();
+  renderSampleCalculation();
+}
+
+function choosePoint(i) {
+  selected = i;
+  render();
+  live.textContent = "Selected point " + label(i) + ".";
+}
+
+for (const i of observations.keys()) {
+  const option = document.createElement("option");
+  option.value = String(i);
+  option.textContent = label(i);
+  pointSelect.append(option);
+}
+stageButtons.forEach((button,i) => button.addEventListener("click", () => {
+  stage = i;
+  if (location.protocol === "http:" || location.protocol === "https:") {
+    const url = new URL(location.href);
+    url.searchParams.set("stage", String(i+1));
+    history.replaceState(null,"",url);
+  }
+  render();
+  live.textContent = "Step " + (i+1) + ": " + steps[i].title + ".";
+}));
+pointSelect.addEventListener("change", () => choosePoint(Number(pointSelect.value)));
+kSelect.addEventListener("change", () => {
+  graph = makeGraph(Number(kSelect.value));
+  resetMap();
+  render();
+  live.textContent = "Neighbor count set to " + kSelect.value + ".";
+});
+byId("run-layout").addEventListener("click",() => {
+  layout = improveMap(layout,graph.merged,20);
+  count += 20;
+  render();
+  live.textContent = "Ran " + count + " updates. Total loss is " + byId("layout-loss").textContent + ".";
+});
+byId("reset-layout").addEventListener("click",() => {
+  resetMap();
+  render();
+  live.textContent = "Layout reset.";
+});
+render();
+  </script>
+</body>
+</html>
